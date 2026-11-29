@@ -27,7 +27,11 @@ const gitActions = useGitActions()
 // The same flag the dice button reads, kept fresh by Text.vue's own
 // ensureFeaturesLoaded() -- this component only ever reads it, for the
 // title-edit modal's own instruction+Generate section (frontend#30).
-const { title: titleFeatureEnabled } = useSharedFeatures()
+const {
+    title: titleFeatureEnabled,
+    commitMessage: commitFeatureEnabled,
+    ensureLoaded: ensureFeaturesLoaded,
+} = useSharedFeatures()
 const { knownTags, refreshKnownTags } = useKnownTags()
 const route = useRoute()
 const router = useRouter()
@@ -164,6 +168,9 @@ const changes = computed(() =>
     activeSpace.value === 'stories' ? changesById(gitStatus.value) : new Map(),
 )
 
+/** The ids of the files whose Commit entry is running: asking for a message, then committing. */
+const committing = ref(new Set<string>())
+
 // 'provide' allows us to share state and methods with all descendant components 
 // (like TreeItem) without having to pass props through every level of the tree.
 provide('treeContext', {
@@ -171,6 +178,8 @@ provide('treeContext', {
   filtering: readonly(filtering), // Whether a tag filter is on, which keeps directories open
   marks, // The dot of each changed file and story; the notes are not in git, so none there
   changes, // The change of each changed file, for what its menu offers
+  canCommit: commitFeatureEnabled, // Whether a file's menu offers Commit: a small model proposes the message
+  committing: readonly(committing), // The ids of the files being committed from their menu
   onAction: (action: string, node: FileSystemNode | null, parentId: string | null = null) => handleNodeAction(action, node, parentId)
 })
 
@@ -291,6 +300,8 @@ const handleNodeAction = (action: string, node: FileSystemNode | null, parentId:
     } else if (action === 'reset' && node) {
         nodeToReset.value = node
         showResetConfirm.value = true
+    } else if (action === 'commit' && node) {
+        commitFile(node)
     }
 }
 
@@ -304,6 +315,21 @@ const runGit = async (action: () => Promise<unknown>, fallback: string) => {
     } catch (e) {
         errorMessage.value = e instanceof Error ? e.message : fallback
         showError.value = true
+    }
+}
+
+/**
+ * Commits one file alone with the message the small model proposes (frontend#58): no dialog,
+ * and nothing is pushed. Its row's dot pulses while it runs.
+ */
+const commitFile = async (node: FileSystemNode) => {
+    committing.value = new Set(committing.value).add(node.id)
+    try {
+        await runGit(() => gitActions.commitFile(node.id), 'Commit failed')
+    } finally {
+        const left = new Set(committing.value)
+        left.delete(node.id)
+        committing.value = left
     }
 }
 
@@ -573,6 +599,8 @@ onMounted(() => {
     fetchTree(activeSpace.value)
     // The dots need the status before any dashboard has asked for it.
     refreshGitStatusQuietly()
+    // Whether a file's menu offers Commit. A failure leaves it off.
+    ensureFeaturesLoaded().catch(() => {})
     document.addEventListener('click', closeRootMenu)
     window.addEventListener('stories:changed', handleStoriesChanged)
     window.addEventListener('text:edit-title', handleEditTitleRequest)

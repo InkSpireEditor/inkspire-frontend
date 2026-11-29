@@ -9,6 +9,12 @@ import { gitService, type GitStatus } from './git'
 const gitStatus = ref<GitStatus | null>(null)
 
 /**
+ * Whether a push or a pull is running. Each takes the API's own lock, so only one can run at
+ * once; the git panel's buttons and the editor's read this to be disabled together.
+ */
+const busy = ref(false)
+
+/**
  * Refetches the status and stores it. Called after every action that can change the
  * repository: a commit, a push, a pull, and a save, a create, a rename or a delete
  * anywhere else in the app. Failures are left to the caller — GitPanel is the one
@@ -30,10 +36,12 @@ function setStatus(status: GitStatus): void {
 /** Clears the cached status. Used by tests to isolate the shared singleton. */
 export function resetSharedGit() {
   gitStatus.value = null
+  busy.value = false
 }
 
 export const useSharedGit = () => ({
   gitStatus,
+  busy,
   refresh,
   setStatus
 })

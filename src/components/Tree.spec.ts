@@ -62,6 +62,8 @@ describe('Tree.vue', () => {
         // Spy on all service methods
         vi.spyOn(modelService, 'getModels').mockResolvedValue([])
         vi.spyOn(llmService, 'suggestTitle').mockResolvedValue('A Title')
+        // The tree loads the features on mount; refused here, so what a test sets stays.
+        vi.spyOn(llmService, 'getFeatures').mockRejectedValue(new Error('no features in these tests'))
         vi.spyOn(gitService, 'status').mockResolvedValue({
             branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0,
             fetched: false, clean: true, changes: [],
@@ -1473,6 +1475,64 @@ describe('Tree.vue', () => {
             await flushPromises()
 
             expect(gitService.reset).not.toHaveBeenCalled()
+        })
+
+        it('offers Commit only once the server can propose a message', async () => {
+            const wrapper = await mountWithChange(CHANGE)
+            const entries = async () => {
+                const row = rowOf(wrapper, 'Chapter')
+                await row.find('.node-actions-trigger').trigger('click')
+                const found = row.findAll('.context-menu div').map((d) => d.text())
+                await row.find('.node-actions-trigger').trigger('click')
+                return found
+            }
+            expect(await entries()).not.toContain('Commit')
+
+            useSharedFeatures().commitMessage.value = true
+            await flushPromises()
+            expect(await entries()).toContain('Commit')
+        })
+
+        it('commits a file alone with the proposed message, its dot pulsing meanwhile', async () => {
+            useSharedFeatures().commitMessage.value = true
+            let answer!: (message: string) => void
+            vi.spyOn(gitService, 'proposeMessage').mockReturnValue(
+                new Promise((resolve) => (answer = resolve)),
+            )
+            vi.spyOn(gitService, 'commit').mockResolvedValue({
+                ...status(), sha: 'abc123', message: 'Updated: chapter 1 of Story',
+                committed: ['stories/example/chapters/one.ink'],
+            })
+            const wrapper = await mountWithChange(CHANGE)
+
+            await choose(wrapper, 'Commit')
+            const mark = rowOf(wrapper, 'Chapter').find('.git-mark')
+            expect(mark.classes()).toContain('committing')
+            expect(mark.attributes('title')).toBe('Committing…')
+
+            answer('Updated: chapter 1 of Story')
+            await flushPromises()
+
+            expect(gitService.proposeMessage).toHaveBeenCalledWith(undefined, undefined, ['c1'])
+            expect(gitService.commit).toHaveBeenCalledWith('Updated: chapter 1 of Story', ['c1'])
+            expect(wrapper.find('.git-mark').exists()).toBe(false)
+        })
+
+        it('shows a failed commit in the error dialog', async () => {
+            useSharedFeatures().commitMessage.value = true
+            vi.spyOn(gitService, 'proposeMessage').mockRejectedValue(
+                new Error('No message could be proposed: Too many requests'),
+            )
+            const commit = vi.spyOn(gitService, 'commit')
+            const wrapper = await mountWithChange(CHANGE)
+
+            await choose(wrapper, 'Commit')
+
+            const error = wrapper.findAllComponents(Modal).find((m) => m.props('title') === 'Error')!
+            expect(error.props('show')).toBe(true)
+            expect(error.text()).toContain('Too many requests')
+            expect(commit).not.toHaveBeenCalled()
+            expect(rowOf(wrapper, 'Chapter').find('.git-mark').classes()).not.toContain('committing')
         })
 
         it('shows the API refusal in the error dialog', async () => {

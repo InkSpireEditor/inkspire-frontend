@@ -17,6 +17,8 @@ import { useSharedFeatures } from '../services/sharedFeatures'
 import { useSharedFiles, type FileSelection } from '../services/sharedFiles'
 import { useSharedModel } from '../services/sharedModel'
 import { useSharedGit } from '../services/sharedGit'
+import { useGitActions } from '../services/gitActions'
+import { registerSave } from '../services/pendingSave'
 import { useSharedSettings } from '../services/sharedSettings'
 import { useSharedInstruction } from '../services/sharedInstruction'
 import { useKnownTags } from '../services/sharedTags'
@@ -31,7 +33,8 @@ import GenerationSettings from './GenerationSettings.vue'
 const { selectedFile, clearSelectedFile, setSelectedTags } = useSharedFiles()
 const { selectedModelName, selectedModelProtocol, selectedModelRefusedTags, thinkEnabled } =
   useSharedModel()
-const { refresh: refreshGitStatus } = useSharedGit()
+const { gitStatus, busy: gitBusy, refresh: refreshGitStatus } = useSharedGit()
+const gitActions = useGitActions()
 const { temperature, promptBudget, prefixShare, numCtx, sendSelection, autoComplete } =
   useSharedSettings()
 const { instruction, clearInstruction } = useSharedInstruction()
@@ -276,6 +279,16 @@ const putOnce = async (): Promise<boolean> => {
     saving.value = false
   }
 }
+
+/**
+ * The open file's save, registered so a commit from the sidebar's menu and a pull can wait
+ * for what was typed in the last second to reach the disk (`pendingSave.ts`).
+ */
+let unregisterSave: (() => void) | null = null
+watch(currentFile, (file) => {
+  unregisterSave?.()
+  unregisterSave = file ? registerSave(file.space, file.id, save) : null
+})
 
 /**
  * (Re)starts the debounce so a save fires once typing pauses, replacing any
@@ -799,12 +812,50 @@ const handleGitReset = async (event: Event) => {
   await loadFile(file)
 }
 
+/**
+ * `git:pulled` (`gitActions.ts`) says a pull may have changed any file. The pull saved the
+ * open file first, and git refuses a pull that would overwrite a file changed since the last
+ * commit, so the file on disk is the one to show. Text typed while the pull ran is kept on
+ * screen instead, and its save writes over what the pull brought.
+ */
+const handleGitPulled = async () => {
+  const file = currentFile.value
+  if (!file || isDirty.value) return
+  await loadFile(file)
+}
+
+/** The Push button's title: what it would send, or why it cannot. */
+const pushTitle = computed(() => {
+  const status = gitStatus.value
+  if (!status?.upstream) return 'This branch has no upstream'
+  if (!status.ahead) return 'Nothing to push'
+  return `Push ${status.ahead} commit${status.ahead === 1 ? '' : 's'} to ${status.upstream}`
+})
+
+const pullTitle = computed(() =>
+  gitStatus.value?.upstream ? `Pull from ${gitStatus.value.upstream}` : 'This branch has no upstream',
+)
+
+/** Pushes or pulls the story repository, showing a failure in the error dialog. */
+const runGitAction = async (action: () => Promise<unknown>, fallback: string) => {
+  if (!isLoggedIn()) return
+  try {
+    await action()
+  } catch (e) {
+    displayError(e instanceof Error ? e.message : fallback)
+  }
+}
+
+const handlePush = () => runGitAction(gitActions.push, 'Push failed')
+const handlePull = () => runGitAction(gitActions.pull, 'Pull failed')
+
 onMounted(() => {
   if (selectedFile.value) {
     loadFile(selectedFile.value)
   }
   window.addEventListener('beforeunload', warnBeforeUnload)
   window.addEventListener('git:reset', handleGitReset)
+  window.addEventListener('git:pulled', handleGitPulled)
   // Best-effort: a failed fetch just leaves the dice button looking unconfigured
   // rather than crashing the mount over an optional feature.
   ensureFeaturesLoaded().catch(() => {})
@@ -813,6 +864,8 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('beforeunload', warnBeforeUnload)
   window.removeEventListener('git:reset', handleGitReset)
+  window.removeEventListener('git:pulled', handleGitPulled)
+  unregisterSave?.()
   cancelAutoSave()
   cancelIdleCompletion()
   if (currentFile.value) {
@@ -887,15 +940,6 @@ onUnmounted(() => {
             <Icon :name="readMode ? 'pencil' : 'book'" />
           </button>
           <button
-            class="icon-only"
-            @click="save"
-            :disabled="!currentFile"
-            title="Save"
-            aria-label="Save"
-          >
-            <Icon name="save" />
-          </button>
-          <button
             v-if="isGenerating"
             class="icon-only"
             @click="handleStopGenerating"
@@ -942,6 +986,26 @@ onUnmounted(() => {
           >
             <Icon name="gear" />
           </button>
+          <template v-if="gitStatus">
+            <button
+              class="icon-only"
+              @click="handlePush"
+              :disabled="gitBusy || !gitStatus.upstream || !gitStatus.ahead"
+              :title="pushTitle"
+              aria-label="Push"
+            >
+              <Icon name="arrow-up" />
+            </button>
+            <button
+              class="icon-only"
+              @click="handlePull"
+              :disabled="gitBusy || !gitStatus.upstream"
+              :title="pullTitle"
+              aria-label="Pull"
+            >
+              <Icon name="arrow-down" />
+            </button>
+          </template>
         </div>
       </div>
 

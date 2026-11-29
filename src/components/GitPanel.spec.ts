@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import GitPanel from './GitPanel.vue'
 import { gitService, type GitChange, type GitStatus } from '../services/git'
-import { resetSharedGit } from '../services/sharedGit'
+import { resetSharedGit, useSharedGit } from '../services/sharedGit'
 import { llmService } from '../services/llm'
 import { resetSharedFeatures } from '../services/sharedFeatures'
 
@@ -241,6 +241,19 @@ describe('GitPanel.vue', () => {
     await flushPromises()
 
     expect(gitService.push).toHaveBeenCalled()
+  })
+
+  it("disables Push and Pull while the editor's own push or pull runs", async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    useSharedGit().busy.value = true
+    await flushPromises()
+
+    for (const label of ['Push', 'Pull']) {
+      const button = wrapper.findAll('button').find((b) => b.text() === label)!
+      expect(button.attributes('disabled'), label).toBeDefined()
+    }
   })
 
   it('pulls and shows the resulting status', async () => {

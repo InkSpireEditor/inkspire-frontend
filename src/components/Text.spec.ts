@@ -11,6 +11,7 @@ import { llmService } from '../services/llm'
 import * as sharedFiles from '../services/sharedFiles'
 import * as sharedModel from '../services/sharedModel'
 import * as sharedGit from '../services/sharedGit'
+import { gitService, type GitStatus } from '../services/git'
 import * as sharedSettings from '../services/sharedSettings'
 import * as sharedFeatures from '../services/sharedFeatures'
 import * as sharedInstruction from '../services/sharedInstruction'
@@ -89,6 +90,10 @@ describe('Text.vue', () => {
   let autoComplete: Ref<boolean>
   /** The tags the selected model's provider refuses, as the sidebar's choice reports them. */
   let modelRefusedTags: Ref<string[]>
+  /** The shared git status the Push and Pull buttons read, `null` until a test sets one. */
+  let gitStatusRef: Ref<GitStatus | null>
+  /** Whether a push or a pull is running, shared with the homepage's git panel. */
+  let gitBusy: Ref<boolean>
   const setSelectedTagsMock = vi.fn()
   /** The writer's own one-off steering for the next generation (api#19) --
    *  `sharedInstruction`'s `instruction`. Empty by default; a test in that block
@@ -129,10 +134,16 @@ describe('Text.vue', () => {
       setSelectedModel: vi.fn(),
       setThinkEnabled: vi.fn()
     })
+    // No repository status by default, so Push and Pull are hidden; a test sets one.
+    gitStatusRef = ref<GitStatus | null>(null)
+    gitBusy = ref(false)
     vi.spyOn(sharedGit, 'useSharedGit').mockReturnValue({
-      gitStatus: ref(null),
+      gitStatus: gitStatusRef,
+      busy: gitBusy,
       refresh: vi.fn().mockResolvedValue(undefined),
-      setStatus: vi.fn()
+      setStatus: vi.fn((status: GitStatus) => {
+        gitStatusRef.value = status
+      })
     })
     // Off by default -- a test in the auto-complete block (frontend#9) flips it.
     autoComplete = ref(false)
@@ -1585,7 +1596,6 @@ describe('Text.vue', () => {
 
       const expected: Record<string, string> = {
         Read: 'book',
-        Save: 'save',
         Discard: 'trash',
         Reroll: 'reroll',
         Settings: 'gear'
@@ -1596,6 +1606,14 @@ describe('Text.vue', () => {
         expect(button?.text(), `${name} has no visible label`).toBe('')
         expect(button?.attributes('title'), name).toBeTruthy()
       }
+    })
+
+    it('has no Save button: the editor saves on its own', async () => {
+      const wrapper = mount(Text, { global: { stubs: { teleport: true } } })
+      selectedFile.value = OPEN
+      await flushPromises()
+
+      expect(named(wrapper, 'Save')).toBeUndefined()
     })
 
     it('swaps the Read icon for a pencil while reading, and names it Edit', async () => {
@@ -1648,6 +1666,126 @@ describe('Text.vue', () => {
       await named(wrapper, 'Settings')!.trigger('click')
 
       expect(named(wrapper, 'Settings')!.attributes('aria-pressed')).toBe('true')
+    })
+  })
+
+  describe('Push and Pull', () => {
+    const STATUS: GitStatus = {
+      branch: 'main', upstream: 'origin/main', ahead: 2, behind: 0,
+      fetched: false, clean: true, changes: [],
+    }
+    const named = (wrapper: ReturnType<typeof mount>, name: string) =>
+      wrapper.findAll('button').find((b) => nameOf(b) === name)
+    const opened = async () => {
+      const wrapper = mount(Text, { global: { stubs: { teleport: true } } })
+      selectedFile.value = OPEN
+      await flushPromises()
+      return wrapper
+    }
+
+    it('are hidden without a git status', async () => {
+      const wrapper = await opened()
+      expect(named(wrapper, 'Push')).toBeUndefined()
+      expect(named(wrapper, 'Pull')).toBeUndefined()
+    })
+
+    it('are arrows, titled with what they would do', async () => {
+      gitStatusRef.value = STATUS
+      const wrapper = await opened()
+
+      expect(named(wrapper, 'Push')!.find('svg').attributes('data-icon')).toBe('arrow-up')
+      expect(named(wrapper, 'Pull')!.find('svg').attributes('data-icon')).toBe('arrow-down')
+      expect(named(wrapper, 'Push')!.attributes('title')).toBe('Push 2 commits to origin/main')
+      expect(named(wrapper, 'Pull')!.attributes('title')).toBe('Pull from origin/main')
+      expect(named(wrapper, 'Push')!.attributes('disabled')).toBeUndefined()
+    })
+
+    it('are disabled without an upstream, and Push with nothing to push', async () => {
+      gitStatusRef.value = { ...STATUS, upstream: null, ahead: null, behind: null }
+      const wrapper = await opened()
+      expect(named(wrapper, 'Push')!.attributes('disabled')).toBeDefined()
+      expect(named(wrapper, 'Pull')!.attributes('disabled')).toBeDefined()
+      expect(named(wrapper, 'Pull')!.attributes('title')).toBe('This branch has no upstream')
+
+      gitStatusRef.value = { ...STATUS, ahead: 0 }
+      await flushPromises()
+      expect(named(wrapper, 'Push')!.attributes('disabled')).toBeDefined()
+      expect(named(wrapper, 'Push')!.attributes('title')).toBe('Nothing to push')
+      expect(named(wrapper, 'Pull')!.attributes('disabled')).toBeUndefined()
+    })
+
+    it('are disabled while the git panel pushes or pulls', async () => {
+      gitStatusRef.value = STATUS
+      gitBusy.value = true
+      const wrapper = await opened()
+      expect(named(wrapper, 'Push')!.attributes('disabled')).toBeDefined()
+      expect(named(wrapper, 'Pull')!.attributes('disabled')).toBeDefined()
+    })
+
+    it('pushes, and stores the status the push answers', async () => {
+      gitStatusRef.value = STATUS
+      vi.spyOn(gitService, 'push').mockResolvedValue({ ...STATUS, ahead: 0 })
+      const wrapper = await opened()
+
+      await named(wrapper, 'Push')!.trigger('click')
+      await flushPromises()
+
+      expect(gitService.push).toHaveBeenCalledTimes(1)
+      expect(gitStatusRef.value?.ahead).toBe(0)
+    })
+
+    it('saves before a pull, then reads the open file again', async () => {
+      gitStatusRef.value = STATUS
+      const order: string[] = []
+      vi.mocked(filesManagerService.putDocument).mockImplementation(async () => {
+        order.push('save')
+        return {} as any
+      })
+      vi.spyOn(gitService, 'pull').mockImplementation(async () => {
+        order.push('pull')
+        return STATUS
+      })
+      const wrapper = await opened()
+      const vm = wrapper.vm as any
+      vm.handleProseChange(typed('Typed just before the pull'))
+      vi.mocked(filesManagerService.getDocument).mockClear()
+      vi.mocked(filesManagerService.getDocument).mockResolvedValue({
+        body: 'What the pull brought',
+        metadata: null,
+      } as any)
+
+      await named(wrapper, 'Pull')!.trigger('click')
+      await flushPromises()
+
+      expect(order).toEqual(['save', 'pull'])
+      expect(filesManagerService.getDocument).toHaveBeenCalledWith(OPEN.space, OPEN.id)
+      expect(vm.text).toBe('What the pull brought')
+      wrapper.unmount()
+    })
+
+    it('sends no pull when the save before it fails, and says so', async () => {
+      gitStatusRef.value = STATUS
+      vi.mocked(filesManagerService.putDocument).mockRejectedValue(new Error('disk full'))
+      const pull = vi.spyOn(gitService, 'pull').mockResolvedValue(STATUS)
+      const wrapper = await opened()
+      ;(wrapper.vm as any).handleProseChange(typed('Not saved'))
+
+      await named(wrapper, 'Pull')!.trigger('click')
+      await flushPromises()
+
+      expect(pull).not.toHaveBeenCalled()
+      expect(wrapper.findAllComponents(Modal).some((m) => m.text().includes('before pulling'))).toBe(true)
+    })
+
+    it('shows a failed push in the error dialog', async () => {
+      gitStatusRef.value = STATUS
+      vi.spyOn(gitService, 'push').mockRejectedValue(new Error('Push failed: Pull first.'))
+      const wrapper = await opened()
+
+      await named(wrapper, 'Push')!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.findAllComponents(Modal).some((m) => m.text().includes('Pull first.'))).toBe(true)
     })
   })
 
@@ -2093,6 +2231,7 @@ describe('Text.vue across the two spaces', () => {
     })
     vi.spyOn(sharedGit, 'useSharedGit').mockReturnValue({
       gitStatus: ref(null),
+      busy: ref(false),
       refresh: vi.fn().mockResolvedValue(undefined),
       setStatus: vi.fn()
     })

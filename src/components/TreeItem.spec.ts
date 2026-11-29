@@ -380,6 +380,50 @@ describe('TreeItem.vue', () => {
       expect(await menuEntries(wrapper)).toEqual(['Edit', 'Stage', 'Delete'])
     })
 
+    it('offers Commit for a changed file when the tree says it can, and not while it runs', async () => {
+      const mountCommit = (committing: Set<string>) =>
+        mount(TreeItem, {
+          props: { node: fileNode, level: 0 },
+          global: {
+            provide: {
+              treeContext: {
+                space: ref('stories'),
+                marks: ref(new Map([[fileNode.id, 'changed']])),
+                changes: ref(new Map([[fileNode.id, change({})]])),
+                canCommit: ref(true),
+                committing: ref(committing),
+                onAction: mockOnAction,
+              },
+            },
+          },
+        })
+
+      const idle = mountCommit(new Set())
+      expect(await menuEntries(idle)).toEqual(['Edit', 'Stage', 'Commit', 'Reset…', 'Delete'])
+      await idle.findAll('.context-menu div').find((d) => d.text() === 'Commit')!.trigger('click')
+      expect(mockOnAction).toHaveBeenCalledWith('commit', fileNode)
+
+      const running = mountCommit(new Set([fileNode.id]))
+      expect(await menuEntries(running)).not.toContain('Commit')
+      expect(running.find('.git-mark').classes()).toContain('committing')
+      expect(running.find('.git-mark').attributes('aria-label')).toBe('Committing…')
+    })
+
+    it('offers no Commit for a clean file, even when the tree can commit', async () => {
+      const wrapper = mount(TreeItem, {
+        props: { node: fileNode, level: 0 },
+        global: {
+          provide: {
+            treeContext: {
+              space: ref('stories'), marks: ref(new Map()), changes: ref(new Map()),
+              canCommit: ref(true), committing: ref(new Set()), onAction: mockOnAction,
+            },
+          },
+        },
+      })
+      expect(await menuEntries(wrapper)).toEqual(['Edit', 'Delete'])
+    })
+
     it('offers only Edit and Delete for a clean file', async () => {
       expect(await menuEntries(mountWith(fileNode, {}))).toEqual(['Edit', 'Delete'])
     })

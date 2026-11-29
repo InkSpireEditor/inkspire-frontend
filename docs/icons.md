@@ -16,7 +16,6 @@ on a light or a dark page.
 | ![](icons/folder.svg) | `folder` | `U+1F4C1` | File Folder | spaces.ts |
 | ![](icons/triangle.svg) | `triangle` | `U+1F53A` | Up-Pointing Red Triangle | DashboardView.vue, TreeItem.vue |
 | ![](icons/pencil.svg) | `pencil` | `U+1F589` | Lower Left Pencil | DashboardView.vue, Text.vue |
-| ![](icons/save.svg) | `save` | `U+1F4BE` | Floppy Disk | Text.vue |
 | ![](icons/stop.svg) | `stop` | `U+23F9` | Black Square For Stop | Text.vue |
 | ![](icons/trash.svg) | `trash` | `U+1F5D1` | Wastebasket | Text.vue |
 | ![](icons/reroll.svg) | `reroll` | `U+1F5D8` | Clockwise Right And Left Semicircle Arrows | Text.vue |
@@ -30,8 +29,8 @@ on a light or a dark page.
 | ![](icons/chevron-left.svg) | `chevron-left` | `U+00AB` | Left-Pointing Double Angle Quotation Mark | App.vue |
 | ![](icons/close.svg) | `close` | `U+2715` | Multiplication X | SidePanel.vue |
 | ![](icons/arrow-left.svg) | `arrow-left` | `U+2190` | Leftwards Arrow | BackLink.vue |
-| ![](icons/arrow-up.svg) | `arrow-up` | `U+2191` | Upwards Arrow | GitPanel.vue |
-| ![](icons/arrow-down.svg) | `arrow-down` | `U+2193` | Downwards Arrow | GitPanel.vue |
+| ![](icons/arrow-up.svg) | `arrow-up` | `U+2191` | Upwards Arrow | GitPanel.vue, Text.vue |
+| ![](icons/arrow-down.svg) | `arrow-down` | `U+2193` | Downwards Arrow | GitPanel.vue, Text.vue |
 
 ## Source and licence
 

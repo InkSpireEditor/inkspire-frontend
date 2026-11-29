@@ -134,6 +134,31 @@ describe('gitService', () => {
                 'Commit failed: Nothing committable has changed.'
             );
         });
+
+        it('sends the files when given', async () => {
+            const body = { ...CLEAN, sha: 'abc123', message: 'Draft', committed: [] };
+            fetchSpy.mockResolvedValueOnce({ ok: true, json: async () => body } as Response);
+
+            await gitService.commit('Draft', ['c1']);
+
+            expect(fetchSpy.mock.calls[0]![1]?.body).toBe(
+                JSON.stringify({ message: 'Draft', files: ['c1'] })
+            );
+        });
+    });
+
+    describe('proposeMessage', () => {
+        it('sends no files unless given, and the files when given', async () => {
+            fetchSpy
+                .mockResolvedValueOnce({ ok: true, json: async () => ({ message: 'A' }) } as Response)
+                .mockResolvedValueOnce({ ok: true, json: async () => ({ message: 'B' }) } as Response);
+
+            expect(await gitService.proposeMessage()).toBe('A');
+            expect(await gitService.proposeMessage(undefined, undefined, ['c1'])).toBe('B');
+
+            expect(fetchSpy.mock.calls[0]![1]?.body).toBe('{}');
+            expect(fetchSpy.mock.calls[1]![1]?.body).toBe(JSON.stringify({ files: ['c1'] }));
+        });
     });
 
     describe('push', () => {

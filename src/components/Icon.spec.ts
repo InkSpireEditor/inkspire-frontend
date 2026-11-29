@@ -5,12 +5,12 @@ import { ICONS } from '../icons'
 
 describe('Icon.vue', () => {
   it("draws the named icon's outline in its own viewBox", () => {
-    const wrapper = mount(Icon, { props: { name: 'save' } })
+    const wrapper = mount(Icon, { props: { name: 'stop' } })
 
     const svg = wrapper.find('svg')
-    expect(svg.attributes('viewBox')).toBe(ICONS.save.viewBox)
-    expect(wrapper.find('path').attributes('d')).toBe(ICONS.save.d)
-    expect(svg.attributes('data-icon')).toBe('save')
+    expect(svg.attributes('viewBox')).toBe(ICONS.stop.viewBox)
+    expect(wrapper.find('path').attributes('d')).toBe(ICONS.stop.d)
+    expect(svg.attributes('data-icon')).toBe('stop')
   })
 
   it('takes its colour from the text around it', () => {

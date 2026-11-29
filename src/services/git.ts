@@ -59,12 +59,15 @@ export const gitService = {
         return response.json();
     },
 
-    /** Commits what is staged and nothing else. */
-    async commit(message: string): Promise<GitCommitResult> {
+    /**
+     * Commits what is staged and nothing else. With `files`, file ids, commits those files
+     * alone, staged or not, and leaves whatever else is staged out of the commit.
+     */
+    async commit(message: string, files?: string[]): Promise<GitCommitResult> {
         const response = await apiFetch(`${API_URL}/git/commit`, {
             method: 'POST',
             headers: jsonHeaders(),
-            body: JSON.stringify({ message }),
+            body: JSON.stringify(files ? { message, files } : { message }),
         });
         if (!response.ok) throw new Error(await errorMessage(response, 'Commit failed'));
         return response.json();
@@ -73,13 +76,14 @@ export const gitService = {
     /**
      * A one-line message for what is staged, proposed by the server's small model.
      * `previous`, the last proposal, asks for a different one; omitted when unset.
-     * Stages and commits nothing.
+     * `files`, file ids, asks about those files alone, as `commit` with the same `files`
+     * commits them. Stages and commits nothing.
      */
-    async proposeMessage(previous?: string, signal?: AbortSignal): Promise<string> {
+    async proposeMessage(previous?: string, signal?: AbortSignal, files?: string[]): Promise<string> {
         const response = await apiFetch(`${API_URL}/git/commit-message`, {
             method: 'POST',
             headers: jsonHeaders(),
-            body: JSON.stringify({ previous }),
+            body: JSON.stringify({ previous, files }),
             signal,
         });
         if (!response.ok) throw new Error(await errorMessage(response, 'No message could be proposed'));

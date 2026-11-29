@@ -37,6 +37,10 @@ interface TreeContext {
   marks?: Ref<Map<string, GitMark>>
   /** The change of each changed file, by file id: what the file's menu offers follows from it. */
   changes?: Ref<Map<string, GitChange>>
+  /** Whether a file's menu offers Commit: the server has a small model to propose its message. */
+  canCommit?: Ref<boolean>
+  /** The ids of the files being committed from their menu. */
+  committing?: Readonly<Ref<ReadonlySet<string>>>
   onAction: (action: string, node: FileSystemNode | null, parentId?: string | null) => void
 }
 
@@ -49,13 +53,18 @@ const isOpen = ref(false)
 
 /** The dot after the name: hollow for `changed`, filled for `staged`; nothing for a clean row. */
 const mark = computed(() => context.marks?.value.get(props.node.id) ?? null)
-const markTitle = computed(() =>
-  mark.value === 'staged' ? 'Staged for the next commit' : 'Changed since the last commit',
-)
+const isCommitting = computed(() => context.committing?.value.has(props.node.id) ?? false)
+const markTitle = computed(() => {
+  if (isCommitting.value) return 'Committing…'
+  return mark.value === 'staged' ? 'Staged for the next commit' : 'Changed since the last commit'
+})
 const change = computed(() => context.changes?.value.get(props.node.id) ?? null)
 const canStage = computed(() => change.value !== null && stageable(change.value))
 const canUnstage = computed(() => change.value !== null && unstageable(change.value))
 const canReset = computed(() => change.value !== null && resettable(change.value))
+const canCommit = computed(
+  () => (context.canCommit?.value ?? false) && change.value !== null && !isCommitting.value,
+)
 /**
  * What is drawn open: the writer's own choice, or any directory at all while a tag filter
  * is on, since what it keeps is the files and a directory closed over them would hide them.
@@ -174,7 +183,7 @@ const closeMenu = () => {
         <span
           v-if="mark"
           class="git-mark"
-          :class="mark"
+          :class="[mark, { committing: isCommitting }]"
           role="img"
           :title="markTitle"
           :aria-label="markTitle"
@@ -195,6 +204,7 @@ const closeMenu = () => {
                 <div @click.stop="handleAction('edit')">Edit</div>
                 <div v-if="canStage" @click.stop="handleAction('stage')">Stage</div>
                 <div v-if="canUnstage" @click.stop="handleAction('unstage')">Unstage</div>
+                <div v-if="canCommit" @click.stop="handleAction('commit')">Commit</div>
                 <div v-if="canReset" @click.stop="handleAction('reset')">Reset…</div>
                 <div @click.stop="handleAction('delete')">Delete</div>
             </template>
@@ -303,6 +313,26 @@ li {
 
 .git-mark.staged {
   background: var(--color-primary);
+}
+
+.git-mark.committing {
+  animation: committing 1s ease-in-out infinite alternate;
+}
+
+@keyframes committing {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .git-mark.committing {
+    animation: none;
+    opacity: 0.5;
+  }
 }
 
 .node-actions-trigger {

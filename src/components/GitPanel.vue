@@ -10,14 +10,16 @@ import { filesManagerService } from '../services/filesManager'
 import { isLoggedIn } from '../services/api'
 import { useSharedFeatures } from '../services/sharedFeatures'
 
-const { gitStatus, refresh, setStatus } = useSharedGit()
-const { stage, reset } = useGitActions()
+const { gitStatus, busy: gitBusy, refresh, setStatus } = useSharedGit()
+const { stage, reset, push: pushBranch, pull: pullBranch } = useGitActions()
 const features = useSharedFeatures()
 
 // A commit, a push and a pull each take the API's own lock, so only one of them can
 // really be running at once — this mirrors that on the button row, and covers the
-// panel's own first fetch too.
-const busy = ref(false)
+// panel's own first fetch too. A push or a pull sets the shared `gitBusy` instead, which the
+// editor's own Push and Pull buttons read as well.
+const ownBusy = ref(false)
+const busy = computed(() => ownBusy.value || gitBusy.value)
 
 const showCommitModal = ref(false)
 const commitMessage = ref('')
@@ -156,7 +158,7 @@ const submitCommit = async () => {
   if (!isLoggedIn()) return
 
   cancelProposal()
-  busy.value = true
+  ownBusy.value = true
   try {
     const result = await gitService.commit(message)
     setStatus(result)
@@ -165,20 +167,20 @@ const submitCommit = async () => {
     showCommitModal.value = false
     displayError(e instanceof Error ? e.message : 'Commit failed')
   } finally {
-    busy.value = false
+    ownBusy.value = false
   }
 }
 
 /** Runs a stage or a reset of everything, showing a failure in the error dialog. */
 const runAll = async (action: () => Promise<unknown>, fallback: string) => {
   if (!isLoggedIn()) return
-  busy.value = true
+  ownBusy.value = true
   try {
     await action()
   } catch (e) {
     displayError(e instanceof Error ? e.message : fallback)
   } finally {
-    busy.value = false
+    ownBusy.value = false
   }
 }
 
@@ -192,25 +194,19 @@ const resetAll = async () => {
 
 const push = async () => {
   if (!isLoggedIn()) return
-  busy.value = true
   try {
-    setStatus(await gitService.push())
+    await pushBranch()
   } catch (e) {
     displayError(e instanceof Error ? e.message : 'Push failed')
-  } finally {
-    busy.value = false
   }
 }
 
 const pull = async () => {
   if (!isLoggedIn()) return
-  busy.value = true
   try {
-    setStatus(await gitService.pull())
+    await pullBranch()
   } catch (e) {
     displayError(e instanceof Error ? e.message : 'Pull failed')
-  } finally {
-    busy.value = false
   }
 }
 
@@ -222,13 +218,13 @@ onMounted(async () => {
   if (!isLoggedIn()) return
   window.addEventListener('tree:changed', reloadNames)
   loadNames()
-  busy.value = true
+  ownBusy.value = true
   try {
     await refresh()
   } catch (e) {
     displayError(e instanceof Error ? e.message : 'Failed to read git status')
   } finally {
-    busy.value = false
+    ownBusy.value = false
   }
 })
 
