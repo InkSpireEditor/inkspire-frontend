@@ -10,64 +10,70 @@
 
 ![CI](https://github.com/InkSpireEditor/inkspire-frontend/actions/workflows/ci.yml/badge.svg?branch=main)
 
-InkSpire is a web-based text editor for writing novels, with a language model available where you are already writing. It organises a novel as stories and chapters, generates continuations on request, and keeps a record of which words came from a model and which are yours.
+InkSpire is a web-based text editor for writing novels, with a language model available in the
+editor. It organises a novel as stories and chapters, generates text on request, and records which
+words came from a model and which are yours. This repository is the browser application; it needs
+the [InkSpire API](https://github.com/InkSpireEditor/inkspire-api) running.
 
 ---
 
 ## ✨ Features
 
-- **Continuations from a language model**  
-  Generate from where the chapter has got to, streamed a chunk at a time, from whichever
-  provider is configured. Nothing is written to disk until you save.
-- **You can see what you wrote and what a model did**  
-  Every character carries who wrote it. A model's prose is tinted green, and the parts of it
-  you have since corrected are amber. The record is kept in the chapter file beside the
-  prose, so it is still there after a reload — and it is recovered from git if you edit the
-  file outside the editor.
-- **File System Navigation**  
-  Two tabs in the sidebar: the stories, and everything that is not a novel. A story
-  holds its chapters; the other tab holds notes, at its root or in a folder.
-- **Clean and Focused Editor**  
-  A distraction-free writing environment, with the browser's own undo left in charge —
-  Ctrl+Z steps back through your edits and the colours go with it.
-- **Version Control, Built In**  
-  The story repository is a git working tree. A panel in the sidebar shows what has
-  changed and commits it with one message; saving prose never commits on its own.
-- **Authentication**  
-  Secure login system to protect your workspace.
-- **Dynamic UI**  
-  Smooth, interactive menus and modals for a polished user experience.
+- **Text from a language model.** Continue from the end of a chapter, fill in at the caret, or
+  rewrite a selected passage, streamed as the model writes it, with a one-off instruction if you
+  want one. Reroll or discard what was generated. While you pause at the end of a chapter, the
+  editor can propose a completion, accepted with Tab.
+- **What you wrote and what a model wrote.** A model's text is tinted green, and the parts of it
+  you have since corrected are amber. The record is kept in the chapter file beside the prose,
+  and Ctrl+Z undoes the colours with the text.
+- **Stories and notes.** Two tabs in the sidebar: the stories with their chapters and one-shots,
+  and notes, at the root or in a folder. Files carry tags, and the sidebar filters by them.
+- **Saving on its own.** The editor saves a second after you stop typing.
+- **Git, in the editor.** The stories are a git working tree. The sidebar marks changed files, a
+  file's menu stages, resets or commits it, and the homepage's panel commits what is staged,
+  pushes and pulls. A small model proposes the commit message.
+- **A homepage** with counts, the files edited last, the words committed per day, and the words in
+  each story.
+- **Reading, timeline and lorebook views** for a story: the chapters as one document, the events
+  per character, and the lorebook as a graph.
+- **A phone layout** below 640 pixels wide.
 
 ---
 
 ## 🧠 Technology Stack
 
-- [Vue.js](https://vuejs.org/) — The Progressive JavaScript Framework
-- [Vite](https://vitejs.dev/) — Next Generation Frontend Tooling
-- [TypeScript](https://www.typescriptlang.org/) — Strongly-typed JavaScript for safer development
-- [@noble/hashes](https://github.com/paulmillr/noble-hashes) — the one hash the provenance
+- [Vue.js](https://vuejs.org/) 3, with [Vue Router](https://router.vuejs.org/)
+- [Vite](https://vitejs.dev/) and [TypeScript](https://www.typescriptlang.org/)
+- [Vitest](https://vitest.dev/) for the tests
+- [@noble/hashes](https://github.com/paulmillr/noble-hashes) for the paragraph hash the provenance
   record is keyed by, which has to match the API's byte for byte
 
 ---
 
 ## 🚀 Getting Started
 
-### Prerequisites
-
-- [Node.js](https://nodejs.org/) v20 or later  
-- npm (comes with Node.js)
-
-### Installation
+Requires [Node.js](https://nodejs.org/) 20.19 or later, or 22.12 or later.
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/InkSpireEditor/inkspire-frontend.git
 cd inkspire-frontend
 npm install
 npm run dev
-````
+```
 
-Then open [http://localhost:5173](http://localhost:5173) in your browser.
-The app reloads automatically when you make source code changes.
+Then open [http://localhost:5173](http://localhost:5173). The app reloads when a source file
+changes. It calls the API at `http://localhost:8000/api`; set `VITE_API_URL` to use another
+address.
+
+---
+
+## 📖 Docs
+
+| | |
+|---|---|
+| [`docs/routes.md`](docs/routes.md) | the app's URLs and what each page reads from them |
+| [`docs/icons.md`](docs/icons.md) | every icon, where it is used, and how to add one |
+| [`docs/colors.md`](docs/colors.md) | the colour tokens |
 
 ---
 
@@ -75,19 +81,14 @@ The app reloads automatically when you make source code changes.
 
 InkSpire uses **AI-assisted development** tools to accelerate coding, followed by **human validation** and **automated tests** for correctness.
 
-Run unit tests:
-
 ```bash
-npm run test:unit
-```
-
-Build for production:
-
-```bash
+npm run test:unit      # the tests, in watch mode
+npx vitest run         # the tests, once
+npm run type-check
 npm run build
 ```
 
-Continuous integration and expanded test coverage are being progressively integrated.
+The type check, the tests and the build run on every push to `main` and on every pull request.
 
 ---
 
@@ -99,13 +100,13 @@ study, hobby projects and use by charities, schools, public research organisatio
 government bodies. It grants no licence for commercial use. The `LICENSE` file is the
 terms; this paragraph is not.
 
-It is provided *as is*, without warranty, but every effort is made to ensure code reliability and responsible use of AI-generated components.
+It is provided *as is*, without warranty.
 
 ---
 
 ## 💬 Acknowledgments
 
-InkSpire is based on a code developped by:
+InkSpire is based on code developed by:
 
 - [Evann Abrial](https://www.linkedin.com/in/evann-abrial-26b446297/)
 - [Lola Chalmin](https://www.linkedin.com/in/lola-chalmin-112ab9290/)
