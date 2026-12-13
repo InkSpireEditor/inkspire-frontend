@@ -8,6 +8,7 @@ import { filesManagerService, type FileSystemNode, type TreeApiResponse } from '
 import { llmService } from '../services/llm'
 import { modelService } from '../services/model'
 import { gitService } from '../services/git'
+import { registerSave } from '../services/pendingSave'
 import { useSharedFeatures, resetSharedFeatures } from '../services/sharedFeatures'
 import { useSharedFiles } from '../services/sharedFiles'
 import { resetSharedGit } from '../services/sharedGit'
@@ -1533,6 +1534,77 @@ describe('Tree.vue', () => {
             expect(error.text()).toContain('Too many requests')
             expect(commit).not.toHaveBeenCalled()
             expect(rowOf(wrapper, 'Chapter').find('.git-mark').classes()).not.toContain('committing')
+        })
+
+        it('offers Summarise only once the server has a small model', async () => {
+            const wrapper = await mountWithChange(CHANGE)
+            const row = rowOf(wrapper, 'Chapter')
+            await row.find('.node-actions-trigger').trigger('click')
+            expect(row.text()).not.toContain('Summarise')
+
+            useSharedFeatures().summary.value = true
+            await flushPromises()
+            expect(row.text()).toContain('Summarise')
+        })
+
+        it('saves the open file, then summarises it, its dot pulsing meanwhile', async () => {
+            useSharedFeatures().summary.value = true
+            const calls: string[] = []
+            const unregister = registerSave('stories', 'c1', async () => {
+                calls.push('save')
+                return true
+            })
+            let answer!: (summary: string) => void
+            const summarise = vi.spyOn(llmService, 'summarise').mockImplementation(() => {
+                calls.push('summarise')
+                return new Promise((resolve) => (answer = resolve))
+            })
+            const events: string[] = []
+            const record = (event: Event) => events.push(event.type)
+            for (const type of ['tree:changed', 'stories:changed']) window.addEventListener(type, record)
+            const wrapper = await mountWithChange(CHANGE)
+            vi.mocked(gitService.status).mockClear()
+
+            await choose(wrapper, 'Summarise')
+            expect(rowOf(wrapper, 'Chapter').find('.git-mark').classes()).toContain('summarising')
+
+            answer('Jane Doe walks.')
+            await flushPromises()
+
+            expect(calls).toEqual(['save', 'summarise'])
+            expect(summarise).toHaveBeenCalledWith('stories', 'c1')
+            expect(events).toEqual(['stories:changed', 'tree:changed'])
+            expect(gitService.status).toHaveBeenCalled()
+            expect(rowOf(wrapper, 'Chapter').find('.git-mark').classes()).not.toContain('summarising')
+            for (const type of ['tree:changed', 'stories:changed']) window.removeEventListener(type, record)
+            unregister()
+        })
+
+        it('does not summarise a file whose save failed', async () => {
+            useSharedFeatures().summary.value = true
+            const unregister = registerSave('stories', 'c1', async () => false)
+            const summarise = vi.spyOn(llmService, 'summarise')
+            const wrapper = await mountWithChange(CHANGE)
+
+            await choose(wrapper, 'Summarise')
+
+            const error = wrapper.findAllComponents(Modal).find((m) => m.props('title') === 'Error')!
+            expect(error.props('show')).toBe(true)
+            expect(error.text()).toContain('Could not save the file')
+            expect(summarise).not.toHaveBeenCalled()
+            unregister()
+        })
+
+        it('shows a failed summary in the error dialog', async () => {
+            useSharedFeatures().summary.value = true
+            vi.spyOn(llmService, 'summarise').mockRejectedValue(new Error('Too many requests'))
+            const wrapper = await mountWithChange(CHANGE)
+
+            await choose(wrapper, 'Summarise')
+
+            const error = wrapper.findAllComponents(Modal).find((m) => m.props('title') === 'Error')!
+            expect(error.props('show')).toBe(true)
+            expect(error.text()).toContain('Too many requests')
         })
 
         it('shows the API refusal in the error dialog', async () => {

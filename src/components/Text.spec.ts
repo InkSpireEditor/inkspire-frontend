@@ -182,6 +182,7 @@ describe('Text.vue', () => {
     vi.spyOn(sharedFeatures, 'useSharedFeatures').mockReturnValue({
       title: titleFeature,
       commitMessage: ref(false),
+      summary: ref(false),
       loaded: ref(true),
       ensureLoaded: vi.fn().mockResolvedValue(undefined)
     })

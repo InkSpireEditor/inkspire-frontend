@@ -41,6 +41,10 @@ interface TreeContext {
   canCommit?: Ref<boolean>
   /** The ids of the files being committed from their menu. */
   committing?: Readonly<Ref<ReadonlySet<string>>>
+  /** Whether a file's menu offers Summarise: the server has a small model. */
+  canSummarise?: Ref<boolean>
+  /** The ids of the files being summarised from their menu. */
+  summarising?: Readonly<Ref<ReadonlySet<string>>>
   onAction: (action: string, node: FileSystemNode | null, parentId?: string | null) => void
 }
 
@@ -54,8 +58,11 @@ const isOpen = ref(false)
 /** The dot after the name: hollow for `changed`, filled for `staged`; nothing for a clean row. */
 const mark = computed(() => context.marks?.value.get(props.node.id) ?? null)
 const isCommitting = computed(() => context.committing?.value.has(props.node.id) ?? false)
+const isSummarising = computed(() => context.summarising?.value.has(props.node.id) ?? false)
+const canSummarise = computed(() => (context.canSummarise?.value ?? false) && !isSummarising.value)
 const markTitle = computed(() => {
   if (isCommitting.value) return 'Committing…'
+  if (isSummarising.value) return 'Summarising…'
   return mark.value === 'staged' ? 'Staged for the next commit' : 'Changed since the last commit'
 })
 const change = computed(() => context.changes?.value.get(props.node.id) ?? null)
@@ -180,10 +187,11 @@ const closeMenu = () => {
       <!-- A slot of fixed width on every row, so the dots of different rows share one column,
            just left of the actions trigger. -->
       <span class="git-slot">
+        <!-- Drawn for a summary in progress too, on a clean file or a note, which have no mark. -->
         <span
-          v-if="mark"
+          v-if="mark || isSummarising"
           class="git-mark"
-          :class="[mark, { committing: isCommitting }]"
+          :class="[mark, { committing: isCommitting, summarising: isSummarising }]"
           role="img"
           :title="markTitle"
           :aria-label="markTitle"
@@ -202,6 +210,7 @@ const closeMenu = () => {
             <!-- File Actions -->
             <template v-else>
                 <div @click.stop="handleAction('edit')">Edit</div>
+                <div v-if="canSummarise" @click.stop="handleAction('summarise')">Summarise</div>
                 <div v-if="canStage" @click.stop="handleAction('stage')">Stage</div>
                 <div v-if="canUnstage" @click.stop="handleAction('unstage')">Unstage</div>
                 <div v-if="canCommit" @click.stop="handleAction('commit')">Commit</div>
@@ -315,7 +324,8 @@ li {
   background: var(--color-primary);
 }
 
-.git-mark.committing {
+.git-mark.committing,
+.git-mark.summarising {
   animation: committing 1s ease-in-out infinite alternate;
 }
 
@@ -329,7 +339,8 @@ li {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .git-mark.committing {
+  .git-mark.committing,
+  .git-mark.summarising {
     animation: none;
     opacity: 0.5;
   }

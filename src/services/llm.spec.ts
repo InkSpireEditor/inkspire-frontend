@@ -448,6 +448,20 @@ describe('llmService', () => {
       })
     })
 
+    it('asks for a new header summary on the file\'s own root', async () => {
+      fetchSpy.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ summary: 'Jane Doe walks.' }),
+      } as unknown as Response)
+
+      await expect(llmService.summarise('notes', 'f1')).resolves.toBe('Jane Doe walks.')
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        `${API_URL}/notes/file/f1/summary`,
+        expect.objectContaining({ method: 'POST' }),
+      )
+    })
+
     it('sends an instruction when given one', async () => {
       fetchSpy.mockResolvedValueOnce({
         ok: true,

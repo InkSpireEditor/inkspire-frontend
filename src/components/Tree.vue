@@ -10,6 +10,7 @@ import { filesManagerService, MAX_SUMMARY_LENGTH, type FileSystemNode } from '..
 import { llmService } from '../services/llm'
 import { useTheme } from '../services/theme'
 import { useSharedFeatures } from '../services/sharedFeatures'
+import { flushSave } from '../services/pendingSave'
 import { useSharedFiles } from '../services/sharedFiles'
 import { useSharedGit } from '../services/sharedGit'
 import { useKnownTags } from '../services/sharedTags'
@@ -30,6 +31,7 @@ const gitActions = useGitActions()
 const {
     title: titleFeatureEnabled,
     commitMessage: commitFeatureEnabled,
+    summary: summaryFeatureEnabled,
     ensureLoaded: ensureFeaturesLoaded,
 } = useSharedFeatures()
 const { knownTags, refreshKnownTags } = useKnownTags()
@@ -171,6 +173,9 @@ const changes = computed(() =>
 /** The ids of the files whose Commit entry is running: asking for a message, then committing. */
 const committing = ref(new Set<string>())
 
+/** The ids of the files whose Summarise entry is running. */
+const summarising = ref(new Set<string>())
+
 // 'provide' allows us to share state and methods with all descendant components 
 // (like TreeItem) without having to pass props through every level of the tree.
 provide('treeContext', {
@@ -180,6 +185,8 @@ provide('treeContext', {
   changes, // The change of each changed file, for what its menu offers
   canCommit: commitFeatureEnabled, // Whether a file's menu offers Commit: a small model proposes the message
   committing: readonly(committing), // The ids of the files being committed from their menu
+  canSummarise: summaryFeatureEnabled, // Whether a file's menu offers Summarise
+  summarising: readonly(summarising), // The ids of the files being summarised from their menu
   onAction: (action: string, node: FileSystemNode | null, parentId: string | null = null) => handleNodeAction(action, node, parentId)
 })
 
@@ -294,21 +301,23 @@ const handleNodeAction = (action: string, node: FileSystemNode | null, parentId:
         confirmMessage.value = `Are you sure you want to delete "${node.name}"?`
         showConfirm.value = true
     } else if (action === 'stage' && node) {
-        runGit(() => gitActions.stage({ files: [node.id] }), 'Stage failed')
+        runFileAction(() => gitActions.stage({ files: [node.id] }), 'Stage failed')
     } else if (action === 'unstage' && node) {
-        runGit(() => gitActions.unstage({ files: [node.id] }), 'Unstage failed')
+        runFileAction(() => gitActions.unstage({ files: [node.id] }), 'Unstage failed')
     } else if (action === 'reset' && node) {
         nodeToReset.value = node
         showResetConfirm.value = true
     } else if (action === 'commit' && node) {
         commitFile(node)
+    } else if (action === 'summarise' && node) {
+        summariseFile(node)
     }
 }
 
 const showResetConfirm = ref(false)
 
-/** Runs one git action from a file's menu and shows its failure in the error dialog. */
-const runGit = async (action: () => Promise<unknown>, fallback: string) => {
+/** Runs one action from a file's menu and shows its failure in the error dialog. */
+const runFileAction = async (action: () => Promise<unknown>, fallback: string) => {
     if (!isLoggedIn()) return
     try {
         await action()
@@ -325,11 +334,36 @@ const runGit = async (action: () => Promise<unknown>, fallback: string) => {
 const commitFile = async (node: FileSystemNode) => {
     committing.value = new Set(committing.value).add(node.id)
     try {
-        await runGit(() => gitActions.commitFile(node.id), 'Commit failed')
+        await runFileAction(() => gitActions.commitFile(node.id), 'Commit failed')
     } finally {
         const left = new Set(committing.value)
         left.delete(node.id)
         committing.value = left
+    }
+}
+
+/**
+ * Has the small model rewrite a file's header summary (frontend#60), saving it first if
+ * the editor has it open. Its row's dot pulses while it runs. The summary is written into
+ * the file, so the pages showing it and the git marks are told.
+ */
+const summariseFile = async (node: FileSystemNode) => {
+    const space = activeSpace.value
+    summarising.value = new Set(summarising.value).add(node.id)
+    try {
+        await runFileAction(async () => {
+            if (!(await flushSave(space, node.id))) {
+                throw new Error('Could not save the file before summarising.')
+            }
+            await llmService.summarise(space, node.id)
+            notifyDashboard(node.parentId, space)
+            notifyHome()
+            if (space === 'stories') refreshGitStatusQuietly()
+        }, 'Summarise failed')
+    } finally {
+        const left = new Set(summarising.value)
+        left.delete(node.id)
+        summarising.value = left
     }
 }
 
@@ -338,7 +372,7 @@ const confirmReset = async () => {
     const node = nodeToReset.value
     showResetConfirm.value = false
     if (!node) return
-    await runGit(() => gitActions.reset({ files: [node.id] }), 'Reset failed')
+    await runFileAction(() => gitActions.reset({ files: [node.id] }), 'Reset failed')
 }
 
 /**

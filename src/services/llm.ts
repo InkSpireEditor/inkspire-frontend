@@ -217,6 +217,23 @@ export const llmService = {
     },
 
     /**
+     * Has the server's small model rewrite file `id`'s header summary from its whole
+     * text, replacing the one there, and answers the new one (frontend#60). Takes no
+     * text: the server reads the file from disk, so the caller must have saved first.
+     */
+    async summarise(space: Space, id: string): Promise<string> {
+        const response = await apiFetch(`${API_URL}/${space}/file/${id}/summary`, {
+            method: "POST",
+            headers: jsonHeaders(),
+        });
+        if (!response.ok) {
+            throw new Error(await errorMessage(response));
+        }
+        const body: { summary: string } = await response.json();
+        return body.summary;
+    },
+
+    /**
      * Proposes one short sentence continuing file `id`, from the named model --
      * a single short answer, not a stream, since one sentence arrives
      * essentially all at once (frontend#9).
@@ -264,6 +281,8 @@ export interface Features {
     title: boolean
     /** The commit dialog's proposed message (frontend#56). */
     commit_message: boolean
+    /** A file's menu entry that rewrites its header summary (frontend#60). */
+    summary: boolean
 }
 
 /** The payload of one server-sent event, or null for the terminator and anything unparsable. */

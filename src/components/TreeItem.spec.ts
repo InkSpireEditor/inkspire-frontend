@@ -424,6 +424,34 @@ describe('TreeItem.vue', () => {
       expect(await menuEntries(wrapper)).toEqual(['Edit', 'Delete'])
     })
 
+    it('offers Summarise when the tree says it can, and marks even a clean file while it runs', async () => {
+      const mountSummary = (summarising: Set<string>) =>
+        mount(TreeItem, {
+          props: { node: fileNode, level: 0 },
+          global: {
+            provide: {
+              treeContext: {
+                space: ref('notes'),
+                canSummarise: ref(true),
+                summarising: ref(summarising),
+                onAction: mockOnAction,
+              },
+            },
+          },
+        })
+
+      const idle = mountSummary(new Set())
+      expect(await menuEntries(idle)).toEqual(['Edit', 'Summarise', 'Delete'])
+      expect(idle.find('.git-mark').exists()).toBe(false)
+      await idle.findAll('.context-menu div').find((d) => d.text() === 'Summarise')!.trigger('click')
+      expect(mockOnAction).toHaveBeenCalledWith('summarise', fileNode)
+
+      const running = mountSummary(new Set([fileNode.id]))
+      expect(await menuEntries(running)).toEqual(['Edit', 'Delete'])
+      expect(running.find('.git-mark').classes()).toContain('summarising')
+      expect(running.find('.git-mark').attributes('aria-label')).toBe('Summarising…')
+    })
+
     it('offers only Edit and Delete for a clean file', async () => {
       expect(await menuEntries(mountWith(fileNode, {}))).toEqual(['Edit', 'Delete'])
     })

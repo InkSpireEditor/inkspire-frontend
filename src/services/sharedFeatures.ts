@@ -3,7 +3,8 @@ import { llmService } from './llm'
 
 /**
  * Module-level singleton: which optional, small-model-backed features this
- * installation offers -- `title` (frontend#30) and `commitMessage` (frontend#56).
+ * installation offers -- `title` (frontend#30), `commitMessage` (frontend#56) and `summary`
+ * (frontend#60).
  * Shared by importing this module rather than through a store, the way
  * `sharedSettings` is.
  *
@@ -14,6 +15,8 @@ import { llmService } from './llm'
 const title = ref(false)
 /** Whether the commit dialog can propose a message. */
 const commitMessage = ref(false)
+/** Whether a file's menu can ask for a new summary. */
+const summary = ref(false)
 /** Whether `ensureLoaded` has already run once. */
 const loaded = ref(false)
 
@@ -26,6 +29,7 @@ async function ensureLoaded(): Promise<void> {
   const features = await llmService.getFeatures()
   title.value = features.title
   commitMessage.value = features.commit_message
+  summary.value = features.summary
   loaded.value = true
 }
 
@@ -33,12 +37,14 @@ async function ensureLoaded(): Promise<void> {
 export function resetSharedFeatures() {
   title.value = false
   commitMessage.value = false
+  summary.value = false
   loaded.value = false
 }
 
 export const useSharedFeatures = () => ({
   title,
   commitMessage,
+  summary,
   loaded,
   ensureLoaded,
 })

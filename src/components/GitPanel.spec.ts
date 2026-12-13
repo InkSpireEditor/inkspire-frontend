@@ -80,7 +80,7 @@ describe('GitPanel.vue', () => {
     document.cookie = 'auth_status=1; Path=/'
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.mocked(gitService.status).mockResolvedValue(CLEAN)
-    vi.mocked(llmService.getFeatures).mockResolvedValue({ title: false, commit_message: false })
+    vi.mocked(llmService.getFeatures).mockResolvedValue({ title: false, commit_message: false, summary: false })
   })
 
   afterEach(() => {
@@ -303,7 +303,7 @@ describe('GitPanel.vue', () => {
       wrapper.find('button[aria-label="Propose another message"]')
 
     beforeEach(() => {
-      vi.mocked(llmService.getFeatures).mockResolvedValue({ title: true, commit_message: true })
+      vi.mocked(llmService.getFeatures).mockResolvedValue({ title: true, commit_message: true, summary: true })
     })
 
     it('asks once when the dialog opens and fills the field', async () => {
@@ -326,7 +326,7 @@ describe('GitPanel.vue', () => {
     })
 
     it('sends nothing and shows no dice when the feature is off', async () => {
-      vi.mocked(llmService.getFeatures).mockResolvedValue({ title: false, commit_message: false })
+      vi.mocked(llmService.getFeatures).mockResolvedValue({ title: false, commit_message: false, summary: false })
       const wrapper = await openDialog()
 
       expect(gitService.proposeMessage).not.toHaveBeenCalled()
