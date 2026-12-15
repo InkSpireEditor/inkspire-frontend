@@ -29,6 +29,7 @@ import Modal from './Modal.vue'
 import TagEditor from './TagEditor.vue'
 import SidePanel from './SidePanel.vue'
 import GenerationSettings from './GenerationSettings.vue'
+import ChatPanel from './ChatPanel.vue'
 
 const { selectedFile, clearSelectedFile, setSelectedTags } = useSharedFiles()
 const { selectedModelName, selectedModelProtocol, selectedModelRefusedTags, thinkEnabled } =
@@ -46,6 +47,19 @@ const rename = useRename()
 /** Whether the generation settings panel is slid open. Local to this component --
  *  it is a view preference, not a setting a generation needs to know about. */
 const settingsOpen = ref(false)
+/** Whether the chat panel is slid open (frontend#57). The two panels share the one place
+ *  beside the editor, so opening either closes the other. */
+const chatOpen = ref(false)
+
+function toggleSettings() {
+  settingsOpen.value = !settingsOpen.value
+  if (settingsOpen.value) chatOpen.value = false
+}
+
+function toggleChat() {
+  chatOpen.value = !chatOpen.value
+  if (chatOpen.value) settingsOpen.value = false
+}
 
 /**
  * Whether a non-collapsed selection is live in the editor right now, bound from its
@@ -978,13 +992,23 @@ onUnmounted(() => {
           </button>
           <button
             class="icon-only"
-            @click="settingsOpen = !settingsOpen"
+            @click="toggleSettings"
             :class="{ active: settingsOpen }"
             :aria-pressed="settingsOpen"
             title="Settings"
             aria-label="Settings"
           >
             <Icon name="gear" />
+          </button>
+          <button
+            class="icon-only"
+            @click="toggleChat"
+            :class="{ active: chatOpen }"
+            :aria-pressed="chatOpen"
+            title="Chat"
+            aria-label="Chat"
+          >
+            <Icon name="speech" />
           </button>
           <template v-if="gitStatus">
             <button
@@ -1009,9 +1033,18 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <SidePanel title="Generation" :open="settingsOpen" @close="settingsOpen = false">
-        <GenerationSettings />
-      </SidePanel>
+      <!-- One item of the row for both panels. As separate items, the row's gap put a
+           collapsed panel 1rem to the left of the open one, so its border showed beside the
+           open panel's own. -->
+      <div class="side-panels">
+        <SidePanel title="Generation" :open="settingsOpen" @close="settingsOpen = false">
+          <GenerationSettings />
+        </SidePanel>
+
+        <SidePanel title="Chat" :open="chatOpen" @close="chatOpen = false">
+          <ChatPanel :open="chatOpen" :refusal="refusal" />
+        </SidePanel>
+      </div>
     </div>
 
     <!-- Error Modal (Reusing Unified Modal) -->
@@ -1092,6 +1125,14 @@ onUnmounted(() => {
   gap: 1rem;
   /* The settings panel is drawn over this row at phone width (SidePanel.vue). */
   position: relative;
+}
+
+/* The two side panels, a collapsed one lying exactly under the open one (SidePanel.vue's
+   negative margin leaves it no width). */
+.side-panels {
+  display: flex;
+  flex-shrink: 0;
+  min-height: 0;
 }
 
 .editor-container {

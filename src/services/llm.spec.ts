@@ -547,4 +547,104 @@ describe('llmService', () => {
       )
     })
   })
+
+  describe('chat (inkspire-api#60)', () => {
+    const asked = [{ role: 'user' as const, content: 'Who is Jane Doe?' }]
+    const handlers = () => ({ onDropped: vi.fn(), onThinking: vi.fn(), onDelta: vi.fn() })
+
+    it('posts the conversation to the space-and-id path, with the settings under the API names', async () => {
+      fetchSpy.mockResolvedValueOnce(streamed(['data: [DONE]\n\n']))
+
+      await llmService.chat('notes', 'n1', 'p/m', asked, handlers(), {
+        think: false,
+        temperature: 0.4,
+        numCtx: 8192,
+      })
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        `${API_URL}/notes/file/n1/chat`,
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            model: 'p/m',
+            messages: asked,
+            think: false,
+            temperature: 0.4,
+            num_ctx: 8192,
+          }),
+        }),
+      )
+    })
+
+    it('reports dropped, thinking and delta as they arrive', async () => {
+      fetchSpy.mockResolvedValueOnce(
+        streamed([
+          event({ dropped: 2 }),
+          event({ thinking: 'Hm' }),
+          event({ thinking: 'm.' }),
+          event({ delta: 'She is' }),
+          event({ delta: ' the narrator.' }),
+          'data: [DONE]\n\n',
+        ]),
+      )
+      const seen = handlers()
+
+      await llmService.chat('stories', 'f1', 'p/m', asked, seen)
+
+      expect(seen.onDropped).toHaveBeenCalledWith(2)
+      expect(seen.onThinking.mock.calls).toEqual([['Hm'], ['m.']])
+      expect(seen.onDelta.mock.calls).toEqual([['She is'], [' the narrator.']])
+    })
+
+    it('throws the API message when the request fails before any event', async () => {
+      fetchSpy.mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        json: async () => ({ code: 403, message: 'Provider "p" is not used for files tagged "perso".' }),
+      } as unknown as Response)
+
+      await expect(llmService.chat('stories', 'f1', 'p/m', asked, handlers())).rejects.toThrow(
+        'is not used for files tagged',
+      )
+    })
+
+    it('throws an error event, after the text that came before it', async () => {
+      fetchSpy.mockResolvedValueOnce(
+        streamed([event({ delta: 'Once' }), event({ error: 'Provider is unreachable' })]),
+      )
+      const seen = handlers()
+
+      await expect(llmService.chat('stories', 'f1', 'p/m', asked, seen)).rejects.toThrow(
+        'Provider is unreachable',
+      )
+      expect(seen.onDelta).toHaveBeenCalledWith('Once')
+    })
+  })
+
+  describe('chatContext', () => {
+    it('reads the opening message and its parts', async () => {
+      fetchSpy.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ message: 'You are discussing a novel.', parts: ['synopsis'] }),
+      } as unknown as Response)
+
+      const context = await llmService.chatContext('stories', 'f1')
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        `${API_URL}/stories/file/f1/chat/context`,
+        expect.objectContaining({ headers: expect.anything() }),
+      )
+      expect(context).toEqual({ message: 'You are discussing a novel.', parts: ['synopsis'] })
+    })
+
+    it('throws the API message when the file is unknown', async () => {
+      fetchSpy.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: async () => ({ code: 404, message: 'No file with id "x".' }),
+      } as unknown as Response)
+
+      await expect(llmService.chatContext('stories', 'x')).rejects.toThrow('No file with id')
+    })
+  })
 })

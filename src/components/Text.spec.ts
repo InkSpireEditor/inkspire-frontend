@@ -42,7 +42,9 @@ vi.mock('../services/llm', () => ({
     getDefaults: vi.fn(),
     getFeatures: vi.fn(),
     suggestTitle: vi.fn(),
-    complete: vi.fn()
+    complete: vi.fn(),
+    chat: vi.fn(),
+    chatContext: vi.fn().mockResolvedValue({ message: '', parts: [] })
   }
 }))
 
@@ -1667,6 +1669,85 @@ describe('Text.vue', () => {
       await named(wrapper, 'Settings')!.trigger('click')
 
       expect(named(wrapper, 'Settings')!.attributes('aria-pressed')).toBe('true')
+    })
+  })
+
+  describe('the chat panel (frontend#57)', () => {
+    const named = (wrapper: ReturnType<typeof mount>, name: string) =>
+      wrapper.findAll('button').find((b) => nameOf(b) === name)
+    const opened = async () => {
+      const wrapper = mount(Text, { global: { stubs: { teleport: true } } })
+      selectedFile.value = OPEN
+      await flushPromises()
+      return wrapper
+    }
+    const pressed = (wrapper: ReturnType<typeof mount>, name: string) =>
+      named(wrapper, name)!.attributes('aria-pressed')
+
+    it('has a Chat button with the speech icon, after Settings', async () => {
+      const wrapper = await opened()
+      const names = wrapper.findAll('.actions button').map(nameOf)
+      expect(names.indexOf('Chat')).toBe(names.indexOf('Settings') + 1)
+      expect(named(wrapper, 'Chat')!.find('svg').attributes('data-icon')).toBe('speech')
+    })
+
+    it('opens and closes the panel, and reads what the model is given when it opens', async () => {
+      const wrapper = await opened()
+      expect(pressed(wrapper, 'Chat')).toBe('false')
+      expect(llmService.chatContext).not.toHaveBeenCalled()
+
+      await named(wrapper, 'Chat')!.trigger('click')
+      await flushPromises()
+      expect(pressed(wrapper, 'Chat')).toBe('true')
+      expect(llmService.chatContext).toHaveBeenCalledWith(OPEN.space, OPEN.id)
+
+      await named(wrapper, 'Chat')!.trigger('click')
+      expect(pressed(wrapper, 'Chat')).toBe('false')
+    })
+
+    it('closes Settings when Chat opens, and Chat when Settings opens', async () => {
+      const wrapper = await opened()
+
+      await named(wrapper, 'Settings')!.trigger('click')
+      expect(pressed(wrapper, 'Settings')).toBe('true')
+
+      await named(wrapper, 'Chat')!.trigger('click')
+      expect(pressed(wrapper, 'Chat')).toBe('true')
+      expect(pressed(wrapper, 'Settings')).toBe('false')
+
+      await named(wrapper, 'Settings')!.trigger('click')
+      expect(pressed(wrapper, 'Settings')).toBe('true')
+      expect(pressed(wrapper, 'Chat')).toBe('false')
+    })
+
+    it('sends on Ctrl+Enter in the chat textarea and starts no generation', async () => {
+      const wrapper = await opened()
+      vi.mocked(llmService.chat).mockResolvedValue()
+      await named(wrapper, 'Chat')!.trigger('click')
+
+      await wrapper.find('.chat textarea').setValue('Who is Jane Doe?')
+      await wrapper.find('.chat textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
+      await flushPromises()
+
+      expect(llmService.chat).toHaveBeenCalledTimes(1)
+      expect(llmService.generate).not.toHaveBeenCalled()
+    })
+
+    it('shows the refusal as the reason Send is disabled', async () => {
+      modelRefusedTags.value = ['perso']
+      vi.mocked(filesManagerService.getDocument).mockResolvedValue({
+        body: 'Initial content',
+        metadata: null,
+        reconciled: null
+      })
+      vi.mocked(filesManagerService.getFileInfo).mockResolvedValue({ name: 'test.ink', tags: ['perso'] } as never)
+      const wrapper = await opened()
+      await named(wrapper, 'Chat')!.trigger('click')
+      await wrapper.find('.chat textarea').setValue('Hello')
+
+      const send = wrapper.find('.chat button.send')
+      expect(send.attributes('disabled')).toBeDefined()
+      expect(send.attributes('title')).toContain('perso')
     })
   })
 

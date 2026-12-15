@@ -4,7 +4,14 @@ import type { Cursor, CursorRange } from './cursor';
 import type { Space } from './spaces';
 
 /** One event from the generation stream. */
-type GenerationEvent = { delta?: string; error?: string }
+type GenerationEvent = {
+    delta?: string
+    error?: string
+    /** A chat's reasoning, never part of a generation (inkspire-api#60). */
+    thinking?: string
+    /** A chat's first event: how many of the oldest messages were left out. */
+    dropped?: number
+}
 
 /** Called with each piece of text as it arrives. */
 export type OnDelta = (delta: string) => void
@@ -119,43 +126,65 @@ export const llmService = {
             signal,
         });
 
-        // A failure before the first chunk is an ordinary status, which is why this can
-        // still throw rather than having to report through the stream.
+        await readEvents(response, (payload) => {
+            // Reached once text is already on screen, so there is no status code
+            // left to fail with.
+            if (payload.error) throw new Error(payload.error);
+            if (payload.delta) onDelta(payload.delta);
+        });
+    },
+
+    /**
+     * Sends a conversation about file `id` to the named model and reports the answer as
+     * it arrives (inkspire-api#60). `messages` is the whole conversation, oldest first,
+     * the first and the last the writer's; the server adds its own opening message
+     * before them, so the caller never sends one and never sends reasoning back.
+     *
+     * Resolves once the answer ends. A failure before the first event throws, as in
+     * `generate`, and so does one reported inside the stream, after text may already
+     * have been handed to `handlers`.
+     */
+    async chat(
+        space: Space,
+        id: string,
+        model: string,
+        messages: ChatMessage[],
+        handlers: ChatHandlers,
+        options: ChatOptions = {},
+    ): Promise<void> {
+        const { think, temperature, numCtx, signal } = options
+        const response = await apiFetch(`${API_URL}/${space}/file/${id}/chat`, {
+            method: "POST",
+            headers: jsonHeaders(),
+            body: JSON.stringify({
+                model,
+                messages,
+                think,
+                temperature,
+                num_ctx: numCtx,
+            }),
+            signal,
+        });
+        await readEvents(response, (payload) => {
+            if (payload.error) throw new Error(payload.error);
+            if (payload.dropped !== undefined) handlers.onDropped(payload.dropped);
+            if (payload.thinking) handlers.onThinking(payload.thinking);
+            if (payload.delta) handlers.onDelta(payload.delta);
+        });
+    },
+
+    /**
+     * The opening message a chat about file `id` starts from, and which optional parts
+     * it holds (`synopsis`, `summary`), so a panel can show what the model is given.
+     */
+    async chatContext(space: Space, id: string): Promise<ChatContext> {
+        const response = await apiFetch(`${API_URL}/${space}/file/${id}/chat/context`, {
+            headers: jsonHeaders(),
+        });
         if (!response.ok) {
             throw new Error(await errorMessage(response));
         }
-        if (!response.body) {
-            throw new Error("The API returned no stream");
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffered = '';
-
-        try {
-            for (;;) {
-                const { done, value } = await reader.read();
-                if (done) break;
-
-                buffered += decoder.decode(value, { stream: true });
-
-                // An event ends on a blank line, and a chunk boundary can fall anywhere,
-                // so the tail is kept until the rest of its event arrives.
-                const events = buffered.split('\n\n');
-                buffered = events.pop() ?? '';
-
-                for (const event of events) {
-                    const payload = parse(event);
-                    if (payload === null) continue;
-                    // Reached once text is already on screen, so there is no status code
-                    // left to fail with.
-                    if (payload.error) throw new Error(payload.error);
-                    if (payload.delta) onDelta(payload.delta);
-                }
-            }
-        } finally {
-            reader.releaseLock();
-        }
+        return response.json();
     },
 
     /**
@@ -266,6 +295,34 @@ export const llmService = {
     },
 };
 
+/** One message of a conversation about a file. */
+export interface ChatMessage {
+    role: 'user' | 'assistant'
+    content: string
+}
+
+/** What a chat reports as the answer arrives: how many of the oldest messages the
+ *  server left out, the model's reasoning, and its text. */
+export interface ChatHandlers {
+    onDropped: (count: number) => void
+    onThinking: (text: string) => void
+    onDelta: (text: string) => void
+}
+
+/** The settings of one chat request, each overriding the server's own default. */
+export interface ChatOptions {
+    think?: boolean
+    temperature?: number
+    numCtx?: number
+    signal?: AbortSignal
+}
+
+/** `GET .../chat/context`. */
+export interface ChatContext {
+    message: string
+    parts: string[]
+}
+
 /** `GET /api/llm/defaults`: the server's configuration, in its own field names. */
 export interface GenerationDefaults {
     temperature: number
@@ -283,6 +340,47 @@ export interface Features {
     commit_message: boolean
     /** A file's menu entry that rewrites its header summary (frontend#60). */
     summary: boolean
+}
+
+/**
+ * Reads a server-sent event stream to its end, handing each decoded payload to
+ * `handle`. Throws for a failed status, which is still possible before the first event.
+ */
+async function readEvents(
+    response: Response,
+    handle: (payload: GenerationEvent) => void,
+): Promise<void> {
+    if (!response.ok) {
+        throw new Error(await errorMessage(response));
+    }
+    if (!response.body) {
+        throw new Error("The API returned no stream");
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffered = '';
+
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffered += decoder.decode(value, { stream: true });
+
+            // An event ends on a blank line, and a chunk boundary can fall anywhere,
+            // so the tail is kept until the rest of its event arrives.
+            const events = buffered.split('\n\n');
+            buffered = events.pop() ?? '';
+
+            for (const event of events) {
+                const payload = parse(event);
+                if (payload !== null) handle(payload);
+            }
+        }
+    } finally {
+        reader.releaseLock();
+    }
 }
 
 /** The payload of one server-sent event, or null for the terminator and anything unparsable. */
